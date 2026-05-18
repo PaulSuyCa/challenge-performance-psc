@@ -1,0 +1,59 @@
+name: k6 Performance Tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Ambiente de ejecución'
+        required: true
+        default: 'qa'
+        type: choice
+        options:
+          - qa
+          - cert
+      scenario:
+        description: 'Escenario a ejecutar'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - smoke
+          - '50'
+          - '100'
+          - all
+
+jobs:
+  performance:
+    name: Run k6 performance tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup k6
+        uses: grafana/setup-k6-action@v1
+
+      - name: Create output folders
+        run: mkdir -p reports results
+
+      - name: Run smoke test
+        if: ${{ github.event.inputs.scenario == 'smoke' || github.event.inputs.scenario == 'all' }}
+        run: k6 run -e ENV=${{ github.event.inputs.environment }} tests/product-add-smoke.js
+
+      - name: Run 50 TPS scenario
+        if: ${{ github.event.inputs.scenario == '50' || github.event.inputs.scenario == 'all' }}
+        run: k6 run -e ENV=${{ github.event.inputs.environment }} tests/product-add-50tps.js
+
+      - name: Run 100 TPS scenario
+        if: ${{ github.event.inputs.scenario == '100' || github.event.inputs.scenario == 'all' }}
+        run: k6 run -e ENV=${{ github.event.inputs.environment }} tests/product-add-100tps.js
+
+      - name: Upload performance reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: k6-performance-reports
+          path: |
+            reports/
+            results/
