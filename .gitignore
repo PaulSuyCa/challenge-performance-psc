@@ -1,0 +1,8 @@
+.DS_Store
+node_modules/
+.env
+*.log
+results/*.json
+reports/*.html
+!results/.gitkeep
+!reports/.gitkeep
