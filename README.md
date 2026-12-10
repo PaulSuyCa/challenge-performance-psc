@@ -1,235 +1,43 @@
-# Challenge Performance Testing - k6
+# Challenge Performance Testing · k6
 
-Proyecto de performance testing para evaluar el endpoint `POST /products/add` de DummyJSON con k6.
+Framework en JavaScript para validar el flujo de autenticación y creación de productos. Conserva los escenarios del challenge: smoke, 50 TPS y 100 TPS. La [entrega original](https://github.com/PaulSuyCa/challenge-performance-psc/tree/9a216640e99d2ea4f2a6420131c50ff0c259ff5e) y el [reporte histórico](docs/reporte-ejecutivo-performance.md) se mantienen como referencia. Los resultados de la API simulada no miden la capacidad de DummyJSON ni la de un entorno real.
 
-## 1. Objetivo
+## Validación reproducible
 
-Validar primero que el flujo base funcione correctamente mediante un **smoke test** y luego evaluar el comportamiento del endpoint bajo dos escenarios de carga solicitados en el challenge:
-
-| Escenario | Carga objetivo | Duración |
-|---|---:|---:|
-| Smoke test | 1 VU / 5 iteraciones | máximo 30 segundos |
-| Escenario 1 | 50 TPS | 1 minuto |
-| Escenario 2 | 100 TPS | 1 minuto |
-
-El script genera un JWT válido antes de ejecutar la carga y envía un valor único en el campo `title` por cada request.
-
-## 2. Endpoint bajo prueba
-
-```http
-POST https://dummyjson.com/products/add
-```
-
-Headers requeridos:
-
-```http
-Authorization: Bearer <JWT>
-Content-Type: application/json
-```
-
-Body enviado:
-
-```json
-{
-  "title": "k6-50tps-product-...",
-  "price": 25.99
-}
-```
-
-## 3. Generación del token
-
-Antes de iniciar la prueba, se consume el endpoint de autenticación:
-
-```http
-POST https://dummyjson.com/auth/login
-```
-
-Body:
-
-```json
-{
-  "username": "emilys",
-  "password": "emilyspass",
-  "expiresInMins": 30
-}
-```
-
-El token obtenido se usa en el header `Authorization` de cada request de creación de producto.
-
-## 4. Estructura del proyecto
-
-```text
-challenge-performance-pcs/
-├── config/
-│   └── environments.js
-├── docs/
-├── reports/
-├── results/
-├── scripts/
-│   ├── run-performance.ps1
-│   └── run-performance.sh
-├── src/
-│   ├── auth.js
-│   ├── options.js
-│   ├── payload.js
-│   ├── productService.js
-│   └── reporter.js
-├── tests/
-│   ├── product-add-smoke.js
-│   ├── product-add-50tps.js
-│   └── product-add-100tps.js
-├── .github/workflows/k6-performance.yml
-├── .gitignore
-├── package.json
-└── README.md
-```
-
-## 5. Requisitos previos
-
-Instalar k6.
-
-### Windows con Chocolatey
-
-```powershell
-choco install k6 -y
-```
-
-### Windows con Winget
-
-```powershell
-winget install k6 --source winget
-```
-
-### Validar instalación
+Requisitos: k6 **2.4.0**, Python 3, Bash y curl. En Windows, usa WSL o Git Bash con estas herramientas disponibles.
 
 ```bash
-k6 version
+bash scripts/verify-smoke.sh
 ```
 
-## 6. Ejecución local recomendada
+El script levanta una API efímera en `127.0.0.1:18080`. Verifica un smoke que debe aprobar y otro que devuelve HTTP 429 y debe fallar con el código 99 de k6. Se comprueban los conteos y que el JSON no contenga los datos de autenticación de `setup()`. Actions ejecuta esta misma validación en cada PR a `main` y permite lanzarla también manualmente. El workflow no ejecuta carga contra servicios externos.
 
-Desde la raíz del proyecto:
+## Escenarios
 
-### Paso 1: Ejecutar smoke test
+| Escenario | Modelo | Criterios |
+| --- | --- | --- |
+| Smoke | 1 VU, 5 iteraciones, máximo 30 s + término ordenado | 5 envíos, HTTP 201, 100% de transacciones válidas, 0% de errores HTTP, ninguna iteración perdida |
+| 50 TPS | Tasa constante durante 60 s | 3000 envíos, >95% de transacciones válidas, <1% de errores HTTP, ninguna iteración perdida |
+| 100 TPS | Tasa constante durante 60 s | 6000 envíos, >95% de transacciones válidas, <1% de errores HTTP, ninguna iteración perdida |
+
+Para todos los escenarios, P95 y máximo quedan por debajo de 10 s. El reporte separa TPS objetivo, enviados y exitosos; estos últimos cuentan solicitudes que pasan todas las validaciones. Se contabiliza HTTP 429 por separado. El HTML refleja los thresholds evaluados por k6 en lugar de aplicar una regla distinta.
+
+### Ejecución fuera de CI
+
+Por defecto, `ENV=local` solo admite loopback HTTP; para ejecutar los escenarios de forma individual, inicia primero la API simulada en otra terminal:
 
 ```bash
-k6 run -e ENV=qa tests/product-add-smoke.js
+python3 fixtures/catalog_api.py http://127.0.0.1:18080
 ```
-
-Si el smoke test falla, primero se debe corregir el flujo base antes de ejecutar carga.
-
-### Paso 2: Ejecutar 50 TPS
 
 ```bash
-k6 run -e ENV=qa tests/product-add-50tps.js
+k6 run tests/product-add-smoke.js
+# Solo contra una instancia propia o expresamente autorizada para esa carga:
+bash scripts/run-performance.sh local
 ```
 
-### Paso 3: Ejecutar 100 TPS
+Para QA o CERT, configura `ENV`, una `BASE_URL` HTTPS autorizada y las variables `AUTH_USERNAME` / `AUTH_PASSWORD`. No guardes credenciales en el repo. DummyJSON queda como referencia histórica, no como destino de ejecución. El script orquestador exige primero un smoke aprobado. En PowerShell, usa `./scripts/run-performance.ps1 -Environment qa` después de configurar el destino y las credenciales.
 
-```bash
-k6 run -e ENV=qa tests/product-add-100tps.js
-```
+## Evidencias
 
-### Ejecutar todo en Windows
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/run-performance.ps1 -Environment qa
-```
-
-### Ejecutar todo en Linux/Mac
-
-```bash
-sh scripts/run-performance.sh qa
-```
-
-## 7. Manejo de ambientes
-
-Por defecto se usa `ENV=qa`.
-
-Ambientes disponibles:
-
-| Ambiente | Base URL |
-|---|---|
-| qa | https://dummyjson.com |
-| cert | https://dummyjson.com |
-
-Ejemplo para CERT:
-
-```bash
-k6 run -e ENV=cert tests/product-add-smoke.js
-```
-
-También se puede sobrescribir la URL base y las credenciales de autenticación:
-
-```bash
-k6 run -e BASE_URL=https://dummyjson.com -e AUTH_USERNAME=emilys -e AUTH_PASSWORD=emilyspass tests/product-add-smoke.js
-```
-
-> Nota: se usan `AUTH_USERNAME` y `AUTH_PASSWORD` para evitar conflicto con la variable `USERNAME` propia de Windows.
-
-## 8. Criterios de aceptación
-
-### Smoke test
-
-El smoke test es una compuerta inicial. Debe aprobar al 100% antes de ejecutar carga.
-
-| Criterio | Umbral |
-|---|---:|
-| Status HTTP | 201 |
-| P95 del tiempo de respuesta | menor a 10 segundos |
-| Errores HTTP | 0% |
-| Validaciones funcionales correctas | 100% |
-| Iteraciones no ejecutadas | 0 |
-
-### Escenarios 50 TPS y 100 TPS
-
-En carga, el objetivo es observar el comportamiento del endpoint bajo los TPS solicitados. Los HTTP 429 por rate limit se reportan como hallazgo de performance y no como error del script.
-
-| Criterio | Umbral técnico observado |
-|---|---:|
-| P95 del tiempo de respuesta | menor a 10 segundos |
-| Errores HTTP | reportado en resultados |
-| Validaciones funcionales | reportado en resultados |
-| Iteraciones no ejecutadas | reportado en resultados |
-
-## 9. Resultados generados
-
-Después de cada ejecución se generan archivos:
-
-```text
-results/summary-smoke.json
-results/summary-50tps.json
-results/summary-100tps.json
-reports/report-smoke.html
-reports/report-50tps.html
-reports/report-100tps.html
-```
-
-Los archivos HTML están pensados como reporte ejecutivo para personas no técnicas.
-
-## 10. Ejecución desde GitHub Actions
-
-El workflow se puede ejecutar manualmente desde la pestaña **Actions**.
-
-Parámetros:
-
-- `environment`: `qa` o `cert`.
-- `scenario`: `smoke`, `50`, `100` o `all`.
-
-El pipeline instala k6, ejecuta las pruebas y publica los reportes como artefacto descargable.
-
-## 11. Recomendación para la entrega
-
-Nombre sugerido del repositorio:
-
-```text
-challenge-performance-pcs
-```
-
-Antes de entregar:
-
-1. Ejecutar el smoke test.
-2. Ejecutar 50 TPS.
-3. Ejecutar 100 TPS.
-4. Revisar los reportes HTML generados en `reports/`.
-5. Completar el archivo `docs/reporte-ejecutivo-performance.md` con los resultados reales.
+Se generan reportes HTML en `reports/` y JSON en `results/`. Actions sube los resultados de los smoke positivo y negativo durante siete días. Los avisos de error evitan registrar cuerpos de respuesta y tokens.

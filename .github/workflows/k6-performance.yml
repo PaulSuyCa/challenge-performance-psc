@@ -1,59 +1,45 @@
 name: k6 Performance Tests
-
 on:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
-    inputs:
-      environment:
-        description: 'Ambiente de ejecución'
-        required: true
-        default: 'qa'
-        type: choice
-        options:
-          - qa
-          - cert
-      scenario:
-        description: 'Escenario a ejecutar'
-        required: true
-        default: 'all'
-        type: choice
-        options:
-          - smoke
-          - '50'
-          - '100'
-          - all
+
+permissions:
+  contents: read
 
 jobs:
-  performance:
-    name: Run k6 performance tests
+  smoke:
+    name: k6 isolated smoke
     runs-on: ubuntu-latest
-
+    timeout-minutes: 5
+    env:
+      BASE_URL: http://127.0.0.1:18080
+      ENV: local
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup k6
-        uses: grafana/setup-k6-action@v1
-
-      - name: Create output folders
-        run: mkdir -p reports results
-
-      - name: Run smoke test
-        if: ${{ github.event.inputs.scenario == 'smoke' || github.event.inputs.scenario == 'all' }}
-        run: k6 run -e ENV=${{ github.event.inputs.environment }} tests/product-add-smoke.js
-
-      - name: Run 50 TPS scenario
-        if: ${{ github.event.inputs.scenario == '50' || github.event.inputs.scenario == 'all' }}
-        run: k6 run -e ENV=${{ github.event.inputs.environment }} tests/product-add-50tps.js
-
-      - name: Run 100 TPS scenario
-        if: ${{ github.event.inputs.scenario == '100' || github.event.inputs.scenario == 'all' }}
-        run: k6 run -e ENV=${{ github.event.inputs.environment }} tests/product-add-100tps.js
-
-      - name: Upload performance reports
-        if: always()
-        uses: actions/upload-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: k6-performance-reports
+          persist-credentials: false
+      - name: Install pinned k6 and verify SHA-256
+        env:
+          K6_VERSION: 2.4.0
+          K6_SHA256: 5a5ecf23529ccf93135bc7e5b0c1cd5126ecf5f2672e22eed1556a0ab74abb87
+        run: |
+          archive="k6-v${K6_VERSION}-linux-amd64.tar.gz"
+          curl --fail --silent --show-error --location --retry 2 \
+            "https://github.com/grafana/k6/releases/download/v${K6_VERSION}/${archive}" -o "$RUNNER_TEMP/$archive"
+          cd "$RUNNER_TEMP"
+          printf '%s  %s\n' "$K6_SHA256" "$archive" | sha256sum --check --strict
+          tar -xzf "$archive"
+          echo "$RUNNER_TEMP/k6-v${K6_VERSION}-linux-amd64" >> "$GITHUB_PATH"
+      - name: Validate smoke and reporting
+        run: bash scripts/verify-smoke.sh
+      - name: Upload smoke evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: k6-smoke-evidence
           path: |
-            reports/
-            results/
+            reports/report-smoke*.html
+            results/summary-smoke*.json
+          if-no-files-found: warn
+          retention-days: 7

@@ -1,13 +1,14 @@
 {
-  "name": "challenge-performance-pcs",
+  "name": "challenge-performance-psc",
   "version": "1.0.0",
-  "description": "Performance testing project with k6 for DummyJSON products endpoint",
+  "description": "Reusable k6 scenarios for the catalog API challenge",
   "scripts": {
-    "smoke": "k6 run -e ENV=qa tests/product-add-smoke.js",
-    "perf:50": "k6 run -e ENV=qa tests/product-add-50tps.js",
-    "perf:100": "k6 run -e ENV=qa tests/product-add-100tps.js",
-    "perf:all:win": "powershell -ExecutionPolicy Bypass -File scripts/run-performance.ps1 -Environment qa",
-    "perf:all:unix": "sh scripts/run-performance.sh qa"
+    "smoke": "k6 run tests/product-add-smoke.js",
+    "perf:50": "k6 run tests/product-add-50tps.js",
+    "perf:100": "k6 run tests/product-add-100tps.js",
+    "perf:all:win": "powershell -File scripts/run-performance.ps1",
+    "perf:all:unix": "bash scripts/run-performance.sh",
+    "ci:smoke": "bash scripts/verify-smoke.sh"
   },
   "keywords": [
     "k6",

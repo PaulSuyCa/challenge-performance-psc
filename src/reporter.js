@@ -28,14 +28,24 @@ function scenarioText(scenarioLabel) {
 }
 
 function resultStatus(data) {
-  const p95 = getEndpointMetricValue(data, 'http_req_duration', 'p(95)');
-  const max = getEndpointMetricValue(data, 'http_req_duration', 'max');
-  const failedRate = getEndpointMetricValue(data, 'http_req_failed', 'rate');
-  const checksRate = getMetricValue(data, 'checks{endpoint:products_add}', 'rate', getMetricValue(data, 'checks', 'rate'));
-  const droppedIterations = getMetricValue(data, 'dropped_iterations', 'count');
+  const results = Object.values(data.metrics || {}).flatMap((metric) =>
+    Object.values(metric.thresholds || {})
+  );
+  const requests = getMetricValue(data, 'add_product_requests', 'count');
+  return requests > 0 && results.length > 0 && results.every((threshold) => threshold.ok === true)
+    ? 'APROBADO'
+    : 'OBSERVADO';
+}
 
-  const ok = p95 < 10000 && max < 10000 && failedRate < 0.01 && checksRate > 0.95 && droppedIterations === 0;
-  return ok ? 'APROBADO' : 'OBSERVADO';
+export function buildSafeSummary(data) {
+  // k6 includes the value returned by setup(), which contains the auth token.
+  const { setup_data, ...safeData } = data;
+  return JSON.stringify(safeData, null, 2);
+}
+
+export function getRunStart(data) {
+  const durationMs = data.state?.testRunDurationMs;
+  return Number.isFinite(durationMs) ? new Date(Date.now() - durationMs).toISOString() : 'N/D';
 }
 
 function businessConclusion(status, scenarioLabel) {
@@ -52,6 +62,8 @@ export function buildConsoleSummary(data, scenarioLabel, durationSeconds = 60) {
   const status = resultStatus(data);
   const productRequests = getMetricValue(data, 'add_product_requests', 'count');
   const actualTps = durationSeconds > 0 ? productRequests / durationSeconds : 0;
+  const successful = getMetricValue(data, 'add_product_success_rate', 'passes');
+  const rateLimited = getMetricValue(data, 'add_product_rate_limited', 'count');
   const title = isNumericScenario(scenarioLabel) ? `${scenarioLabel} TPS` : scenarioLabel;
 
   let summary = `\nResumen ejecutivo ${title}\n` +
@@ -59,10 +71,11 @@ export function buildConsoleSummary(data, scenarioLabel, durationSeconds = 60) {
     `Requests de creación de producto: ${productRequests}\n`;
 
   if (durationSeconds > 0) {
-    summary += `TPS real aproximado: ${formatNumber(actualTps)}\n`;
+    summary += `TPS objetivo: ${scenarioLabel} | enviados: ${formatNumber(actualTps)} | exitosos: ${formatNumber(successful / durationSeconds)}\n`;
   }
 
   summary +=
+    `Transacciones exitosas: ${successful} | HTTP 429: ${rateLimited}\n` +
     `Tiempo promedio: ${formatNumber(getEndpointMetricValue(data, 'http_req_duration', 'avg'))} ms\n` +
     `P95: ${formatNumber(getEndpointMetricValue(data, 'http_req_duration', 'p(95)'))} ms\n` +
     `Máximo: ${formatNumber(getEndpointMetricValue(data, 'http_req_duration', 'max'))} ms\n` +
@@ -78,6 +91,8 @@ export function buildHtmlReport(data, scenarioLabel, startedAt, durationText = '
   const status = resultStatus(data);
   const productRequests = getMetricValue(data, 'add_product_requests', 'count');
   const actualTps = durationSeconds > 0 ? productRequests / durationSeconds : 0;
+  const successful = getMetricValue(data, 'add_product_success_rate', 'passes');
+  const rateLimited = getMetricValue(data, 'add_product_rate_limited', 'count');
   const finishedAt = new Date().toISOString();
   const targetText = scenarioText(scenarioLabel);
 
@@ -89,6 +104,9 @@ export function buildHtmlReport(data, scenarioLabel, startedAt, durationText = '
     durationText,
     actualTps: formatNumber(actualTps),
     productRequests,
+    successful,
+    rateLimited,
+    successfulTps: durationSeconds > 0 ? formatNumber(successful / durationSeconds) : 'N/D',
     avg: formatNumber(getEndpointMetricValue(data, 'http_req_duration', 'avg')),
     p90: formatNumber(getEndpointMetricValue(data, 'http_req_duration', 'p(90)')),
     p95: formatNumber(getEndpointMetricValue(data, 'http_req_duration', 'p(95)')),
@@ -101,7 +119,7 @@ export function buildHtmlReport(data, scenarioLabel, startedAt, durationText = '
   };
 
   const tpsCard = durationSeconds > 0
-    ? `<div class="card"><div class="label">TPS real aprox.</div><div class="value">${metrics.actualTps}</div></div>`
+    ? `<div class="card"><div class="label">TPS enviados / exitosos</div><div class="value">${metrics.actualTps} / ${metrics.successfulTps}</div></div>`
     : `<div class="card"><div class="label">Tipo de validación</div><div class="value">Smoke</div></div>`;
 
   return `<!doctype html>
@@ -125,7 +143,7 @@ export function buildHtmlReport(data, scenarioLabel, startedAt, durationText = '
 </head>
 <body>
   <h1>Reporte Ejecutivo de Performance</h1>
-  <p><strong>Endpoint evaluado:</strong> POST https://dummyjson.com/products/add</p>
+  <p><strong>Endpoint evaluado:</strong> POST /products/add</p>
   <p><strong>Escenario:</strong> ${metrics.targetText} durante ${metrics.durationText}.</p>
   <p><strong>Resultado general:</strong> <span class="badge">${metrics.status}</span></p>
 
@@ -133,6 +151,7 @@ export function buildHtmlReport(data, scenarioLabel, startedAt, durationText = '
     <div class="card"><div class="label">Escenario</div><div class="value">${metrics.targetText}</div></div>
     ${tpsCard}
     <div class="card"><div class="label">Requests enviados</div><div class="value">${metrics.productRequests}</div></div>
+    <div class="card"><div class="label">HTTP 429</div><div class="value">${metrics.rateLimited}</div></div>
     <div class="card"><div class="label">P95</div><div class="value">${metrics.p95} ms</div></div>
     <div class="card"><div class="label">Errores HTTP</div><div class="value">${metrics.failedRate}</div></div>
     <div class="card"><div class="label">Iteraciones no ejecutadas</div><div class="value">${metrics.droppedIterations}</div></div>
@@ -146,8 +165,8 @@ export function buildHtmlReport(data, scenarioLabel, startedAt, durationText = '
     <tr><th>Criterio</th><th>Resultado</th></tr>
     <tr><td>Tiempo de respuesta P95 menor a 10 segundos</td><td>${metrics.p95} ms</td></tr>
     <tr><td>Ningún request debe superar 10 segundos</td><td>${metrics.max} ms</td></tr>
-    <tr><td>Errores HTTP menores al 1%</td><td>${metrics.failedRate}</td></tr>
-    <tr><td>Validaciones funcionales correctas mayores al 95%</td><td>${metrics.checksRate}</td></tr>
+    <tr><td>${durationSeconds > 0 ? 'Errores HTTP: menos de 1%' : 'Errores HTTP: 0%'}</td><td>${metrics.failedRate}</td></tr>
+    <tr><td>${durationSeconds > 0 ? 'Transacciones correctas: más de 95%' : 'Transacciones correctas: 100%'}</td><td>${metrics.successful}/${metrics.productRequests}</td></tr>
     <tr><td>Sin iteraciones perdidas</td><td>${metrics.droppedIterations}</td></tr>
   </table>
 

@@ -20,6 +20,7 @@ export function buildSmokeOptions(testName) {
       'http_req_failed{endpoint:products_add}': ['rate==0'],
       'checks{endpoint:products_add}': ['rate==1'],
       add_product_success_rate: ['rate==1'],
+      add_product_requests: ['count==5'],
       dropped_iterations: ['count==0'],
     },
     summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
@@ -48,9 +49,11 @@ export function buildOptions(tps, testName) {
       },
     },
     thresholds: {
-      // En los escenarios de carga el objetivo es observar el comportamiento real del servicio.
-      // Los HTTP 429 por rate limit se documentan en el reporte, pero no bloquean la generación de resultados.
-      'http_req_duration{endpoint:products_add}': ['p(95)<10000'],
+      'http_req_duration{endpoint:products_add}': ['p(95)<10000', 'max<10000'],
+      'http_req_failed{endpoint:products_add}': ['rate<0.01'],
+      add_product_success_rate: ['rate>0.95'],
+      add_product_requests: [`count>=${tps * 60}`],
+      dropped_iterations: ['count==0'],
     },
     summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
   };

@@ -16,6 +16,8 @@ export function getAuthToken() {
     headers: {
       'Content-Type': 'application/json',
     },
+    redirects: 0,
+    timeout: '10s',
     tags: {
       endpoint: 'auth_login',
       env: config.envName,
@@ -24,20 +26,21 @@ export function getAuthToken() {
 
   const response = http.post(url, payload, params);
 
+  const token = getTokenFromResponse(response);
   const loginOk = check(
     response,
     {
       'auth status is 200': (r) => r.status === 200,
-      'auth response has token': (r) => Boolean(getTokenFromResponse(r)),
+      'auth response has token': () => typeof token === 'string' && token.length > 0,
     },
     { endpoint: 'auth_login' }
   );
 
   if (!loginOk) {
-    fail(`No se pudo generar el JWT. Status: ${response.status}. Body: ${response.body}`);
+    fail(`No se pudo generar el JWT. Status: ${response.status}`);
   }
 
-  return getTokenFromResponse(response);
+  return token;
 }
 
 function getTokenFromResponse(response) {
