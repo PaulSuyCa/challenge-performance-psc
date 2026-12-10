@@ -7,6 +7,7 @@ import { buildUniqueProductPayload } from './payload.js';
 export const addProductSuccessRate = new Rate('add_product_success_rate');
 export const addProductRequests = new Counter('add_product_requests');
 export const addProductFailures = new Counter('add_product_failures');
+export const addProductRateLimited = new Counter('add_product_rate_limited');
 
 export function addProduct(token, tps) {
   const config = getEnvConfig();
@@ -17,6 +18,8 @@ export function addProduct(token, tps) {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
     },
+    redirects: 0,
+    timeout: '10s',
     tags: {
       endpoint: 'products_add',
       env: config.envName,
@@ -34,7 +37,7 @@ export function addProduct(token, tps) {
 
   let body = {};
   try {
-    body = response.json();
+    body = response.json() || {};
   } catch (error) {
     body = {};
   }
@@ -42,7 +45,7 @@ export function addProduct(token, tps) {
   const validationsOk = check(
     response,
     {
-      'product status is 200 or 201': (r) => r.status === 200 || r.status === 201,
+      'product status is 201': (r) => r.status === 201,
       'product response time is < 10s': (r) => r.timings.duration < 10000,
       'product response has id': () => body.id !== undefined && body.id !== null,
       'product title matches request': () => body.title === product.title,
@@ -52,6 +55,7 @@ export function addProduct(token, tps) {
   );
 
   addProductSuccessRate.add(validationsOk);
+  addProductRateLimited.add(response.status === 429 ? 1 : 0);
 
   if (!validationsOk) {
     addProductFailures.add(1);
@@ -62,8 +66,6 @@ export function addProduct(token, tps) {
           message: 'Falló validación de creación de producto',
           status: response.status,
           durationMs: response.timings.duration,
-          requestTitle: product.title,
-          responseBody: response.body,
         })
       );
     }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ENVIRONMENT="${1:-qa}"
+ENVIRONMENT="${1:-${ENV:-local}}"
 mkdir -p reports results
 
 echo "Ejecutando smoke test en ambiente: ${ENVIRONMENT}"

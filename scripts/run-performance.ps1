@@ -1,5 +1,5 @@
 param(
-  [string]$Environment = "qa"
+  [string]$Environment = $(if ($env:ENV) { $env:ENV } else { "local" })
 )
 
 New-Item -ItemType Directory -Force -Path "reports" | Out-Null

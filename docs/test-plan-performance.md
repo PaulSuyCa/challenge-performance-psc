@@ -1,3 +1,7 @@
+# Plan de pruebas original del challenge
+
+Este documento describe la entrega histórica y no las instrucciones de ejecución vigentes. Para validar el framework actual y ver sus thresholds, consulta el [README](../README.md).
+
 # Plan de Pruebas de Performance - k6
 
 ## 1. Objetivo
